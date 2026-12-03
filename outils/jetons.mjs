@@ -19,7 +19,7 @@
 //
 // Confidentialité : le cache et la sortie ne gardent que des nombres de jetons, des
 // dates, des identifiants de modèle, de session et de requête, et le nom du dossier de
-// projet sous la racine (C:\dev ou HYDROGENE_RACINE). Les rattachements par dossier
+// projet sous la racine (dossier de travail ou HYDROGENE_RACINE). Les rattachements par dossier
 // ajoutent des empreintes de règle au cache. Aucun chemin complet ni contenu n'est repris.
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -79,7 +79,7 @@ function lireRattachements(valeur) {
 }
 
 // Règle de dossier la plus précise qui couvre `cwd`. Une règle posée sur la racine ou
-// au-dessus (C:\dev pour les sessions lancées à la racine) ne prend que ce qui tomberait
+// au-dessus (pour les sessions lancées à la racine) ne prend que ce qui tomberait
 // dans « Autres dossiers » : elle ne retire jamais une session à son dossier de projet.
 function empreinteRattachement(cwd, rattachements, racine) {
   if (!rattachements?.prefixes.length) return undefined;

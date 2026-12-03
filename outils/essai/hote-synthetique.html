@@ -42,7 +42,7 @@
     ];
     const gpt = [
       { thread: 'R', depth: 0, model: 'gpt-6.2-sol', effort: 'medium', state: fini(5) ? 'completed' : 'running', tools: 3, debut: iso(-120) },
-      { thread: 'A', parent: 'R', depth: 1, path: '/root/relais', model: 'gpt-6.2-sol', effort: 'medium', state: fini(4) ? 'completed' : 'running', tools: 1, lastTool: 'shell_command', debut: iso(-90) },
+      { thread: 'A', parent: 'R', depth: 1, path: '/workspace/example', model: 'gpt-6.2-sol', effort: 'medium', state: fini(4) ? 'completed' : 'running', tools: 1, lastTool: 'shell_command', debut: iso(-90) },
     ];
     const actifsC = claude.filter((a) => a.state === 'running').length;
     const actifsG = gpt.filter((a) => a.state === 'running').length;

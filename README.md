@@ -1,8 +1,13 @@
 # Hydrogène
 
-**Follow Codex and Claude Code agents from one local workspace.**
+[![GitHub release](https://img.shields.io/github/v/release/iugmojk/Hydrogene?include_prereleases)](https://github.com/iugmojk/Hydrogene/releases)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Hydrogène connects the Codex and Claude Code CLIs. Run a Claude Code task from your workspace, follow its subagents in Codex, and check both subscription quotas before delegating more work.
+Follow local Codex and Claude Code agents and check subscription quotas before delegating more work.
+
+Hydrogène is an early preview for Windows with PowerShell. It reads local CLI data, so changes in Codex or Claude Code may affect tracking or quota readings. The live panel requires an MCP Apps-compatible host. The panel and some CLI output are in French.
+
+![Hydrogène panel with synthetic agent activity and quotas](docs/assets/synthetic-panel.png)
 
 ## What you can do
 
@@ -16,6 +21,13 @@ Hydrogène connects the Codex and Claude Code CLIs. Run a Claude Code task from 
 ## Quick start
 
 Use **Node.js 24+** and install the Codex and Claude Code CLIs. Sign in to both through their own CLI. Hydrogène uses the existing CLI sessions and requires no API key or npm install. The commands below use PowerShell on Windows.
+
+Download the source from [GitHub Releases](https://github.com/iugmojk/Hydrogene/releases) and extract it, or clone the repository.
+
+```powershell
+git clone https://github.com/iugmojk/Hydrogene.git
+cd Hydrogene
+```
 
 ### 1. Register the local MCP server
 
@@ -58,6 +70,20 @@ The repository uses synthetic test data. Run the tests without making model call
 node --test outils/*.test.mjs
 ```
 
-## Roadmap
+## Try the synthetic demo
 
-[Google Antigravity](https://antigravity.google/) is a likely next integration. The goal is to include its agent activity in the same local tracking view. This integration is a roadmap item.
+Run the following command from the repository root with Python 3 installed.
+
+```powershell
+python -m http.server 8780 --bind 127.0.0.1
+```
+
+Open [the demo panel](http://127.0.0.1:8780/outils/essai/hote-synthetique.html). The page uses synthetic agent trees and quotas, without reading CLI sessions or calling a model. Stop the local server with Ctrl+C.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to run tests or submit changes. Use [GitHub Issues](https://github.com/iugmojk/Hydrogene/issues) for bugs and feature requests, and follow the [security policy](SECURITY.md) for private reporting.
+
+## License
+
+Hydrogène is distributed under the [Apache License 2.0](LICENSE).

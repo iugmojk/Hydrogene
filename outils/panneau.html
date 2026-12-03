@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi Hydrogène</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --fond: #ffffff; --texte: #1f2328; --doux: #59636e; --trait: #d8dee4; --piste: #eef1f4;
+    --actif: #0b6bcb; --ok: #1a7f37; --echec: #cf222e; --alerte: #9a6700;
+    --police: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --fond: #1e1e1e; --texte: #e6e6e6; --doux: #a0a0a0; --trait: #3a3a3a; --piste: #2c2c2c;
+      --actif: #4ea1ff; --ok: #3fb950; --echec: #ff6b6b; --alerte: #d29922;
+    }
+  }
+  :root[data-theme="dark"] {
+    --fond: #1e1e1e; --texte: #e6e6e6; --doux: #a0a0a0; --trait: #3a3a3a; --piste: #2c2c2c;
+    --actif: #4ea1ff; --ok: #3fb950; --echec: #ff6b6b; --alerte: #d29922;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--fond); color: var(--texte); font: 400 13px/1.45 var(--police); }
+  #h { padding: 12px 14px; display: grid; gap: 12px; }
+  .tete { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  h3 { font-size: 12px; font-weight: 600; margin: 0 0 6px; color: var(--doux); text-transform: uppercase; letter-spacing: .04em; }
+  .doux { color: var(--doux); }
+  .nb { font-variant-numeric: tabular-nums; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li.agent { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 5px 0; border-top: 1px solid var(--trait); }
+  li.agent:first-child { border-top: 0; }
+  .nom { min-width: 0; overflow-wrap: anywhere; }
+  .nom b { font-weight: 600; }
+  .fil { border-left: 1px solid var(--trait); margin-right: 8px; display: inline-block; height: 1em; vertical-align: -2px; }
+  .etat { justify-self: end; white-space: nowrap; font-weight: 600; }
+  .etat::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: currentColor; vertical-align: 1px; }
+  .running { color: var(--actif); }
+  .completed { color: var(--ok); }
+  .failed, .silencieux { color: var(--echec); }
+  .interrupted, .stopped, .unknown { color: var(--alerte); }
+  .detail { grid-column: 1 / -1; color: var(--doux); font-size: 12px; }
+  .quotas { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .jauge { display: grid; grid-template-columns: 52px 1fr auto; gap: 8px; align-items: center; margin: 3px 0; }
+  .piste { height: 6px; border-radius: 3px; background: var(--piste); overflow: hidden; }
+  .plein { height: 100%; background: var(--actif); }
+  .plein.bas { background: var(--echec); }
+  .fraicheur { font-size: 12px; margin-top: 4px; }
+  .perime { color: var(--echec); font-weight: 600; }
+  .signal { border-left: 3px solid var(--alerte); padding: 4px 8px; }
+  .vide { color: var(--doux); padding: 4px 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .etat.running::before { animation: pouls 1.6s ease-in-out infinite; }
+    @keyframes pouls { 50% { opacity: .35; } }
+  }
+</style>
+</head>
+<body>
+<div id="h" aria-live="polite">
+  <div class="tete"><h2>Agents de la tâche</h2><span class="doux nb" id="h-maj">En attente des données</span></div>
+  <div class="doux nb" id="h-actifs"></div>
+  <ul id="h-arbre"><li class="vide">Aucune donnée pour l'instant.</li></ul>
+  <div id="h-signaux"></div>
+  <div class="quotas" id="h-quotas"></div>
+</div>
+<script>
+(() => {
+  const racine = document.getElementById('h');
+  const $ = (id) => document.getElementById(id);
+  const ETATS = { running: 'en cours', completed: 'terminé', failed: 'échec', interrupted: 'interrompu', stopped: 'arrêté', unknown: 'inconnu', silencieux: 'silencieux' };
+  const PERIODE_MS = 4000;
+  let fil = null;
+  let dernier = null;
+  let echecs = 0;
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const heure = (iso, secondes) => iso ? new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', ...(secondes ? { second: '2-digit' } : {}) }) : '?';
+  const jourHeure = (iso) => iso ? new Date(iso).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '?';
+  function duree(debut, fin) {
+    const ms = (fin ? Date.parse(fin) : Date.now()) - Date.parse(debut);
+    if (!Number.isFinite(ms) || ms < 0) return '';
+    const s = Math.round(ms / 1000);
+    return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}`;
+  }
+  const modele = (a) => [a.model ?? (a.requestedModel ? `${a.requestedModel} (demandé)` : null), a.effort ?? (a.requestedEffort ? `${a.requestedEffort} (demandé)` : null)].filter(Boolean).join(' · ') || 'modèle non attesté';
+
+  function ligne({ profondeur, titre, a }) {
+    const marge = '<span class="fil"></span>'.repeat(Math.min(Math.max(Number(profondeur) || 0, 0), 8));
+    const progres = [Number.isInteger(a.tools) && a.tools > 0 ? `${a.tools} appel${a.tools > 1 ? 's' : ''} d’outil` : null, a.lastTool ? `dernier : ${esc(a.lastTool)}` : null, a.debut ? duree(a.debut, a.state === 'running' ? null : a.fin ?? a.maj) : null].filter(Boolean).join(' · ');
+    return `<li class="agent"><span class="nom">${marge}${titre}</span><span class="etat ${esc(a.state)}">${esc(ETATS[a.state] ?? a.state ?? '?')}</span><span class="detail">${marge}${esc(modele(a))}${progres ? ` · ${progres}` : ''}</span></li>`;
+  }
+
+  function rendre(e) {
+    if (!e || e.v !== 1) return;
+    dernier = e;
+    fil = e.racine ?? fil;
+    $('h-maj').textContent = `Actualisé à ${heure(e.genereA, true)}`;
+    $('h-actifs').textContent = `${e.actifs.total} agent${e.actifs.total > 1 ? 's' : ''} actif${e.actifs.total > 1 ? 's' : ''} : GPT ${e.actifs.gpt}, Claude ${e.actifs.claude}`;
+    const lignes = [];
+    for (const n of e.gpt ?? []) {
+      const titre = n.depth === 0 ? '<b>GPT principal</b>' : `<b>GPT</b> ${esc(n.path ?? n.nickname ?? n.thread)}`;
+      lignes.push(ligne({ profondeur: n.depth, titre, a: n }));
+      for (const appel of (e.claude ?? []).filter((c) => c.codexThread === n.thread)) {
+        for (const a of appel.agents) {
+          const titreC = a.agent === 0 ? '<b>Claude</b> principal' : `<b>Claude</b> #${a.agent}${a.type ? ` ${esc(a.type)}` : ''}`;
+          const etatC = a.agent === 0 && appel.etat === 'silencieux' ? { ...a, state: 'silencieux' } : a;
+          lignes.push(ligne({ profondeur: n.depth + 1 + (a.depth ?? 0), titre: titreC, a: etatC }));
+        }
+      }
+    }
+    $('h-arbre').innerHTML = lignes.join('') || `<li class="vide">${e.filIntrouvable ? 'Fil Codex introuvable dans les sessions récentes.' : 'Aucun agent trouvé pour ce fil.'}</li>`;
+    $('h-signaux').innerHTML = (e.delegation?.signaler ?? []).map((s) => `<div class="signal">${esc(s)}</div>`).join('');
+    $('h-quotas').innerHTML = [['Quota Claude', e.quotas?.claude], ['Quota Codex', e.quotas?.codex]].map(([nom, q]) => {
+      if (!q) return '';
+      const jauges = q.fenetres.map((f) => {
+        const r = f.restantPct;
+        const texte = f.reinitialisee ? 'remise à zéro, à remesurer' : r == null ? 'inconnu' : `${r} % · RAZ ${jourHeure(f.resetA)}`;
+        return `<div class="jauge"><span>${f.id === '5h' ? '5 h' : 'Semaine'}</span><span class="piste" role="meter" aria-label="${esc(nom)} ${f.id}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${r ?? 0}"><span class="plein${r != null && r <= 5 ? ' bas' : ''}" style="display:block;width:${r ?? 0}%"></span></span><span class="nb">${esc(texte)}</span></div>`;
+      }).join('');
+      const fraicheur = q.mesureA ? `Mesuré à ${heure(q.mesureA)}${q.ageMinutes != null ? ` (il y a ${q.ageMinutes} min)` : ''}` : 'Jamais mesuré';
+      return `<div><h3>${esc(nom)}</h3>${jauges}<div class="fraicheur ${q.perime ? 'perime' : 'doux'}">${esc(fraicheur)}${q.perime ? ' · périmé' : ''}</div></div>`;
+    }).join('');
+    signalerTaille();
+  }
+
+  // Pont MCP Apps : JSON-RPC 2.0 par postMessage avec l'hôte.
+  let suivant = 1;
+  const attente = new Map();
+  const hote = window.parent !== window ? window.parent : null;
+  function requete(method, params, delai = 8000) {
+    if (!hote) return Promise.reject(new Error('sans hôte'));
+    const id = suivant++;
+    hote.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { attente.delete(id); reject(new Error('délai')); }, delai);
+      attente.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (e) => { clearTimeout(t); reject(e); } });
+    });
+  }
+  const notifier = (method, params) => hote?.postMessage({ jsonrpc: '2.0', method, params }, '*');
+  function appliquerContexte(ctx) {
+    if (ctx?.theme === 'dark' || ctx?.theme === 'light') document.documentElement.dataset.theme = ctx.theme;
+    const vars = ctx?.styles?.variables;
+    if (vars && typeof vars === 'object') {
+      const map = { '--color-background-primary': '--fond', '--color-text-primary': '--texte', '--color-text-secondary': '--doux', '--color-border-primary': '--trait' };
+      for (const [hoteVar, nous] of Object.entries(map)) if (vars[hoteVar]) document.documentElement.style.setProperty(nous, vars[hoteVar]);
+    }
+  }
+  window.addEventListener('message', (ev) => {
+    const m = ev.data;
+    if (!m || m.jsonrpc !== '2.0' || (hote && ev.source !== hote && ev.source !== window.top)) return;
+    if (m.id != null && attente.has(m.id) && !m.method) {
+      const p = attente.get(m.id);
+      attente.delete(m.id);
+      m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result);
+      return;
+    }
+    if (m.method === 'ui/notifications/tool-result') rendre(m.params?.structuredContent);
+    else if (m.method === 'ui/notifications/host-context-changed') appliquerContexte(m.params);
+    else if (m.method === 'ui/resource-teardown' && m.id != null) hote.postMessage({ jsonrpc: '2.0', id: m.id, result: {} }, '*');
+  });
+  function signalerTaille() {
+    notifier('ui/notifications/size-changed', { width: racine.scrollWidth, height: document.documentElement.scrollHeight });
+  }
+
+  // Rafraîchissement : rappel de l'outil par l'hôte (MCP Apps), sinon par
+  // l'API window.openai (widgets Apps SDK).
+  let enCours = false;
+  async function rafraichir() {
+    if (document.hidden || enCours) return;
+    enCours = true;
+    const args = fil ? { thread: fil } : {};
+    try {
+      const r = !pont && window.openai?.callTool
+        ? await window.openai.callTool('hydrogene_suivi', args)
+        : await requete('tools/call', { name: 'hydrogene_suivi', arguments: args });
+      rendre(r?.structuredContent);
+      echecs = 0;
+    } catch {
+      echecs += 1;
+      if (echecs >= 3 && dernier) $('h-maj').textContent = `Actualisé à ${heure(dernier.genereA, true)} · rafraîchissement interrompu`;
+    } finally {
+      enCours = false;
+    }
+  }
+
+  // Poignée de main MCP Apps, avant tout rendu : Codex exige
+  // ui/notifications/initialized dans les 5 s qui suivent ui/initialize,
+  // même si l'hôte injecte aussi window.openai. Une réponse en erreur
+  // conclut quand même l'échange ; seul le silence (pas de pont) l'annule.
+  let pont = false;
+  async function initialiser() {
+    if (!hote) return;
+    try {
+      const r = await requete('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'hydrogene-suivi', version: '0.2.1' }, appCapabilities: {} }, 4000);
+      try { appliquerContexte(r?.hostContext); } catch { /* contexte ignoré */ }
+    } catch (e) {
+      if (e?.message === 'délai' || e?.message === 'sans hôte') return;
+    }
+    pont = true;
+    notifier('ui/notifications/initialized', {});
+  }
+
+  async function demarrer() {
+    await initialiser();
+    try { if (window.openai?.toolOutput) rendre(window.openai.toolOutput); } catch { /* rendu au prochain appel */ }
+    if (window.ResizeObserver) new ResizeObserver(signalerTaille).observe(racine);
+    setInterval(rafraichir, PERIODE_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) rafraichir(); });
+  }
+  window.hydrogeneRendre = rendre;
+  demarrer();
+})();
+</script>
+</body>
+</html>

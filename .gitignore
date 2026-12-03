@@ -1,0 +1,13 @@
+# Local session logs, caches, and credentials
+*.jsonl
+*.jsonl.zst
+*.log
+.env
+.env.*
+.codex/
+.claude/
+claude-usage.json
+codex-usage.json
+codex-compte.json
+jetons-cache.json
+node_modules/

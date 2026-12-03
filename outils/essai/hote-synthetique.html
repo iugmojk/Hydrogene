@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Hôte MCP Apps synthétique</title>
+<style>
+  body { margin: 16px; font: 13px system-ui, sans-serif; background: #f4f4f4; }
+  iframe { width: 100%; max-width: 720px; height: 520px; border: 1px solid #ccc; background: #fff; }
+  #journal { font: 12px ui-monospace, monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<!-- Essai du widget hors de Codex : cet hôte répond au protocole MCP Apps
+     (ui/initialize, tools/call) avec des données entièrement synthétiques qui
+     évoluent à chaque rappel. Aucune donnée réelle, aucun appel réseau.
+     Variantes (servir le dossier en HTTP) : ?openai=1 injecte un window.openai
+     comme le bac à sable de Codex ; ?erreur=1 répond à ui/initialize par une
+     erreur. Dans les deux cas, le widget doit envoyer ui/notifications/initialized. -->
+<iframe id="w" title="Widget Hydrogène"></iframe>
+<div id="journal"></div>
+<script>
+  const iframe = document.getElementById('w');
+  const variante = new URLSearchParams(location.search);
+  if (variante.has('openai')) {
+    fetch('../panneau.html').then((r) => r.text()).then((html) => {
+      iframe.srcdoc = '<script>window.openai = { toolOutput: null };<\/script>' + html;
+    });
+  } else {
+    iframe.src = '../panneau.html';
+  }
+  const journal = [];
+  window.essai = { initialise: false, appels: 0, tailles: 0, journal };
+  const t0 = Date.now();
+  const iso = (s) => new Date(t0 + s * 1000).toISOString();
+  function etat(pas) {
+    const fini = (n) => pas >= n;
+    const claude = [
+      { agent: 0, depth: 0, state: fini(4) ? 'completed' : 'running', model: 'claude-opus-5-5', tools: 2 + pas, debut: iso(-60) },
+      { agent: 1, parent: 0, depth: 1, type: 'relecteur', state: fini(2) ? 'completed' : 'running', model: 'claude-sonnet-5-5', requestedModel: 'sonnet', tools: pas + 1, lastTool: 'Read', debut: iso(-50) },
+      { agent: 2, parent: 0, depth: 1, type: 'testeur-silencieux', state: fini(3) ? 'failed' : 'running', requestedModel: 'haiku', tools: pas, debut: iso(-50) },
+      { agent: 3, parent: 1, depth: 2, type: 'recherche', state: fini(1) ? 'completed' : 'running', debut: iso(-40) },
+    ];
+    const gpt = [
+      { thread: 'R', depth: 0, model: 'gpt-6.2-sol', effort: 'medium', state: fini(5) ? 'completed' : 'running', tools: 3, debut: iso(-120) },
+      { thread: 'A', parent: 'R', depth: 1, path: '/root/relais', model: 'gpt-6.2-sol', effort: 'medium', state: fini(4) ? 'completed' : 'running', tools: 1, lastTool: 'shell_command', debut: iso(-90) },
+    ];
+    const actifsC = claude.filter((a) => a.state === 'running').length;
+    const actifsG = gpt.filter((a) => a.state === 'running').length;
+    const fen = (id, u, h) => ({ id, nom: id, utilisePct: u, restantPct: 100 - u, resetA: iso(h * 3600), reinitialisee: false });
+    return {
+      v: 1, genereA: new Date().toISOString(), racine: 'R',
+      actifs: { gpt: actifsG, claude: actifsC, total: actifsG + actifsC },
+      gpt, claude: [{ codexThread: 'A', etat: claude[0].state, agents: claude }],
+      quotas: {
+        claude: { code: 0, perime: false, mesureA: iso(-180), ageMinutes: 3, fenetres: [fen('5h', 26, 2), fen('semaine', 2, 150)] },
+        codex: { code: 0, perime: pas >= 3, mesureA: iso(-2400), ageMinutes: 40, fenetres: [fen('5h', 96, 3), fen('semaine', 86, 70)] },
+      },
+      delegation: { signaler: pas >= 3 ? ['Quota Codex périmé (essai synthétique).'] : [] },
+    };
+  }
+  window.addEventListener('message', (ev) => {
+    if (ev.source !== iframe.contentWindow) return;
+    const m = ev.data;
+    if (!m || m.jsonrpc !== '2.0') return;
+    journal.push(m.method ?? `réponse ${m.id}`);
+    document.getElementById('journal').textContent = journal.slice(-12).join('\n');
+    const repondre = (result) => iframe.contentWindow.postMessage({ jsonrpc: '2.0', id: m.id, result }, '*');
+    if (m.method === 'ui/initialize' && variante.has('erreur')) {
+      iframe.contentWindow.postMessage({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'version refusée (essai)' } }, '*');
+    } else if (m.method === 'ui/initialize') {
+      repondre({ protocolVersion: m.params.protocolVersion, hostInfo: { name: 'hote-synthetique', version: '1' }, hostCapabilities: { serverTools: {} }, hostContext: { theme: 'light', displayMode: 'inline' } });
+    } else if (m.method === 'ui/notifications/initialized') {
+      window.essai.initialise = true;
+      iframe.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { content: [], structuredContent: etat(0) } }, '*');
+    } else if (m.method === 'tools/call') {
+      window.essai.appels += 1;
+      window.essai.dernierArgs = m.params.arguments;
+      repondre({ content: [{ type: 'text', text: 'synthétique' }], structuredContent: etat(window.essai.appels) });
+    } else if (m.method === 'ui/notifications/size-changed') {
+      window.essai.tailles += 1;
+    }
+  });
+</script>
+</body>
+</html>
